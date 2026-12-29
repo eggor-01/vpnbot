@@ -248,6 +248,8 @@ def get_latest_pending_claim(friend_id):
         return dict(r) if r else None
 
 def resolve_claim(friend_id, approved=True, note="", custom_amount=None):
+    file_id = None
+    method = ""
     with db_conn() as conn:
         c = conn.execute(
             "SELECT * FROM claims WHERE friend_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
@@ -257,12 +259,14 @@ def resolve_claim(friend_id, approved=True, note="", custom_amount=None):
             conn.execute(
                 "UPDATE claims SET status = ?, resolved_at = ?, resolution_note = ? WHERE id = ?",
                 (status, datetime.now().isoformat(), note, c["id"]))
-        if approved:
-            file_id = c["file_id"] if c else None
-            method = "Подтверждено админом" if not c else "Заявка друга"
-            record_payment(friend_id, amount=custom_amount, method=method, note=note, file_id=file_id)
+            file_id = c["file_id"]
+            method = "Заявка друга"
         else:
+            method = "Подтверждено админом"
+        if not approved:
             conn.execute("UPDATE friends SET pending_claim = 0 WHERE id = ?", (friend_id,))
+    if approved:
+        record_payment(friend_id, amount=custom_amount, method=method, note=note, file_id=file_id)
     log_activity(f"Заявка {'подтверждена' if approved else 'отклонена'} (ID={friend_id})")
 
 def get_stats():
