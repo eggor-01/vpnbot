@@ -47,6 +47,9 @@ def init_db():
             ("reminder_days", "ALTER TABLE friends ADD COLUMN reminder_days INTEGER DEFAULT 3"),
             ("note", "ALTER TABLE friends ADD COLUMN note TEXT DEFAULT ''"),
             ("reminded_for_date", "ALTER TABLE friends ADD COLUMN reminded_for_date TEXT"),
+            ("pending_claim", "ALTER TABLE friends ADD COLUMN pending_claim INTEGER DEFAULT 0"),
+            ("snooze_until", "ALTER TABLE friends ADD COLUMN snooze_until TEXT"),
+            ("paused", "ALTER TABLE friends ADD COLUMN paused INTEGER DEFAULT 0"),
         ]:
             if col not in cols:
                 conn.execute(ddl)
@@ -59,7 +62,9 @@ def add_friend(name, monthly_amount, next_payment_date, tariff="", reminder_days
         return cur.lastrowid
 
 def update_friend(friend_id, **fields):
-    allowed = {"name", "tariff", "monthly_amount", "next_payment_date", "reminder_days", "telegram_chat_id", "note", "reminded_for_date", "active"}
+    allowed = {"name", "tariff", "monthly_amount", "next_payment_date", "reminder_days",
+               "telegram_chat_id", "note", "reminded_for_date", "active",
+               "pending_claim", "snooze_until", "paused"}
     sets, vals = [], []
     for k, v in fields.items():
         if k in allowed:
@@ -96,12 +101,18 @@ def mark_paid(friend_id, amount=None):
         conn.execute(
             "INSERT INTO payments (friend_id, amount, paid_at, period_start, period_end) VALUES (?, ?, ?, ?, ?)",
             (friend_id, pay_amount, datetime.now().isoformat(), ps.isoformat(), pe.isoformat()))
-        conn.execute("UPDATE friends SET next_payment_date = ?, reminded_for_date = NULL WHERE id = ?", (pe.isoformat(), friend_id))
+        conn.execute(
+            "UPDATE friends SET next_payment_date = ?, reminded_for_date = NULL, pending_claim = 0, snooze_until = NULL WHERE id = ?",
+            (pe.isoformat(), friend_id))
         return dict(f)
 
-def list_friends():
+def list_friends(include_paused=True):
     with get_conn() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM friends WHERE active = 1 ORDER BY name").fetchall()]
+        if include_paused:
+            rows = conn.execute("SELECT * FROM friends WHERE active = 1 ORDER BY next_payment_date").fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM friends WHERE active = 1 AND paused = 0 ORDER BY next_payment_date").fetchall()
+        return [dict(r) for r in rows]
 
 def get_history(friend_id=None, limit=20):
     with get_conn() as conn:
@@ -115,11 +126,20 @@ def get_history(friend_id=None, limit=20):
                 (limit,)).fetchall()
         return [dict(r) for r in rows]
 
-def set_owner(chat_id):
-    with get_conn() as conn:
-        conn.execute("INSERT INTO settings (key, value) VALUES ('owner', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(chat_id),))
-
 def get_owner():
     with get_conn() as conn:
         r = conn.execute("SELECT value FROM settings WHERE key = 'owner'").fetchone()
         return int(r["value"]) if r else None
+
+def set_owner(chat_id):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('owner', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(chat_id),))
+
+def get_setting(key, default=None):
+    with get_conn() as conn:
+        r = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return r["value"] if r else default
+
+def set_setting(key, value):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, str(value)))
