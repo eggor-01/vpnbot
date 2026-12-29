@@ -80,6 +80,11 @@ def get_friend(friend_id):
         r = conn.execute("SELECT * FROM friends WHERE id = ?", (friend_id,)).fetchone()
         return dict(r) if r else None
 
+def get_friend_by_chat_id(chat_id):
+    with get_conn() as conn:
+        r = conn.execute("SELECT * FROM friends WHERE telegram_chat_id = ? AND active = 1", (chat_id,)).fetchone()
+        return dict(r) if r else None
+
 def mark_paid(friend_id, amount=None):
     with get_conn() as conn:
         f = conn.execute("SELECT * FROM friends WHERE id = ?", (friend_id,)).fetchone()
